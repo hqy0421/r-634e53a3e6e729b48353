@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>东码头三棒接力 · ScoreAppeal 裁判台</title>
+<link href="/style.css" rel="stylesheet">
+<style>
+  .leg-chip { display: inline-block; min-width: 8.5rem; margin: .1rem .25rem .1rem 0; padding: .3rem .45rem; border: 1px solid #c3d4d4; border-radius: .3rem; background: #f4f9f8; font-size: .86rem; }
+  .leg-chip.ratified { border-left: .3rem solid #185a4a; }
+  .leg-chip.pending { border-left: .3rem solid #b65c16; background: #fdf3e7; }
+  .leg-chip.missing { border-left: .3rem solid #9aa7a7; background: #f2f4f4; color: #5a6b6b; }
+  .leg-chip button { padding: .1rem .4rem; font-size: .78rem; margin-left: .3rem; }
+  tr.incomplete td { background: #fdf0e3; }
+  .seat-yes { color: #185a4a; font-weight: bold; }
+  .seat-no { color: #8a6d3b; }
+  .trace-block { border-top: 1px dashed #c9d8d8; margin-top: .8rem; padding-top: .6rem; }
+  .badge { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .78rem; background: #e9f2f1; color: #193833; }
+  .badge.warn { background: #fbe6cf; color: #833e08; }
+  .badge.ok { background: #dff0e8; color: #14503f; }
+  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem; }
+</style>
+<script type="module" src="/relay.js"></script>
+</head>
+<body>
+<header><strong>ScoreAppeal</strong><span>东码头 · 三棒接力裁判台</span>
+  <nav aria-label="Workbench views" style="margin-left:auto;display:flex;gap:.8rem;flex-wrap:wrap">
+    <a href="/">赛车控制台</a><a href="/reports">报告与证据</a><a href="/stewards">裁判桌</a><a href="/results">官方成绩</a>
+  </nav>
+</header>
+<main>
+  <h1>东码头三棒接力 · 团队成绩与实际跑手追踪</h1>
+  <p><a href="/">← 返回赛车控制台</a> · 团队按三棒核准成绩排名晋级；每一棒都可追到实际跑手与凭证。</p>
+  <p id="status" role="status"></p>
+
+  <section class="overview" id="summary" aria-label="Meet summary"></section>
+
+  <section>
+    <h3>团队齐棒与晋级席位 <button type="button" id="refresh-board">刷新</button></h3>
+    <p class="warning" id="incomplete-note"></p>
+    <div id="board"></div>
+  </section>
+
+  <section>
+    <h3>棒次 / 跑手 / 团队追踪</h3>
+    <div class="two-col">
+      <div>
+        <form id="leg-picker" data-pick="leg">
+          <label>选择棒次成绩<select name="id" id="leg-select" required></select></label>
+          <button type="submit">查这一棒</button>
+        </form>
+        <div id="leg-detail" aria-live="polite"></div>
+      </div>
+      <div>
+        <form id="runner-picker" data-pick="runner">
+          <label>选择跑手<select name="id" id="runner-select" required></select></label>
+          <button type="submit">查跑手全部棒次</button>
+        </form>
+        <div id="runner-detail" aria-live="polite"></div>
+      </div>
+    </div>
+    <form id="team-picker" data-pick="team" style="margin-top:1rem">
+      <label>选择团队档案<select name="id" id="team-select" required></select></label>
+      <button type="submit">查团队齐棒与冻结阵容</button>
+    </form>
+    <div id="team-detail" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h3>比赛操作（操作员标签模拟职责分离）</h3>
+    <div class="two-col">
+      <form data-relay-command="start-team">
+        <h4>1 · 确认团队起跑（冻结申报阵容）</h4>
+        <label>团队<select name="team" data-team-options required></select></label>
+        <label>起跑确认员<input name="actor" required placeholder="Grid desk"></label>
+        <button>确认起跑</button>
+      </form>
+      <form data-relay-command="adjust-substitution">
+        <h4>2 · 调整替补（频繁换人留痕）</h4>
+        <label>团队<select name="team" data-team-options required></select></label>
+        <label>棒次<input name="leg" type="number" min="1" max="3" value="1" required></label>
+        <label>替换跑手<select name="runner" data-runner-options required></select></label>
+        <label>调整原因<input name="reason" required placeholder="如：主力临时伤退"></label>
+        <label>裁判<input name="actor" required placeholder="Steward A"></label>
+        <button>记录替补调整</button>
+      </form>
+      <form data-relay-command="record-leg">
+        <h4>3 · 记录棒次成绩（含实际跑手与凭证）</h4>
+        <label>团队<select name="team" data-team-options required></select></label>
+        <label>棒次<input name="leg" type="number" min="1" max="3" value="1" required></label>
+        <label>毫秒成绩<input name="ms" type="number" min="1" max="9000000" required></label>
+        <label>实际跑手<select name="runner" data-runner-options required></select></label>
+        <label>凭证号（留空用跑手登记凭证）<input name="credential" placeholder="CR-..."></label>
+        <label>计时来源<input name="source" required placeholder="East Pier Loop 1"></label>
+        <label>记录员<input name="actor" required placeholder="Timing C"></label>
+        <button>记录棒次</button>
+      </form>
+      <form data-relay-command="verify-leg">
+        <h4>4 · 核准棒次（独立核准员）</h4>
+        <label>待核准棒次<select name="id" data-unverified-legs required></select></label>
+        <label>核准员（不得与记录员同名）<input name="actor" required placeholder="Timing D"></label>
+        <button>核准棒次</button>
+      </form>
+      <form data-relay-command="record-supplement">
+        <h4>5 · 同棒补录（仅作复核证据）</h4>
+        <label>团队<select name="team" data-team-options required></select></label>
+        <label>棒次<input name="leg" type="number" min="1" max="3" value="1" required></label>
+        <label>补录毫秒（可空）<input name="ms" type="number" min="1" max="9000000"></label>
+        <label>主张跑手（可空）<select name="runner" data-runner-options allow-empty></select></label>
+        <label>主张凭证（可空）<input name="credential" placeholder="CR-..."></label>
+        <label>来源<input name="source" required placeholder="Review camera"></label>
+        <label>备注<input name="note" placeholder="镜头/凭证说明"></label>
+        <label>补录员<input name="actor" required placeholder="Review Clerk"></label>
+        <button>提交同棒补录</button>
+      </form>
+      <form data-relay-command="verify-supplement">
+        <h4>6 · 核准补录证据</h4>
+        <label>待核准补录<select name="id" data-unverified-supplements required></select></label>
+        <label>复核员（不得与补录员同名）<input name="actor" required placeholder="Review Lead"></label>
+        <button>核准补录</button>
+      </form>
+      <form data-relay-command="file-review">
+        <h4>7 · 提交归属复核（改判一棒归属）</h4>
+        <label>目标棒次<select name="legId" data-all-legs required></select></label>
+        <label>证据（已核准同棒补录）<select name="evidence" data-verified-supplements required></select></label>
+        <label>改判归属团队<select name="targetTeam" data-team-options required></select></label>
+        <label>改判实际跑手<select name="targetRunner" data-runner-options required></select></label>
+        <label>改判凭证（留空用跑手登记凭证）<input name="targetCredential" placeholder="CR-..."></label>
+        <label>复核理由<input name="reason" required></label>
+        <label>提交人<input name="actor" required placeholder="Entry desk"></label>
+        <button>提交归属复核</button>
+      </form>
+      <form data-relay-command="decide-review">
+        <h4>8 · 裁决复核（独立裁判，仅改判所选一棒）</h4>
+        <label>待裁决复核<select name="id" data-pending-reviews required></select></label>
+        <label>裁决<select name="outcome"><option value="accepted">接受 · 改判该棒归属</option><option value="denied">驳回</option></select></label>
+        <label>裁决理由<input name="reason" required></label>
+        <label>裁决人（不得与提交人同名）<input name="actor" required placeholder="Jury"></label>
+        <button>记录裁决</button>
+      </form>
+      <form data-relay-command="publish">
+        <h4>9 · 发布官方版本（冻结本届成绩与席位）</h4>
+        <label>发布理由<input name="reason" required placeholder="东码头三棒接力核准发布"></label>
+        <label>发布人<input name="actor" required placeholder="Results desk"></label>
+        <button>发布版本</button>
+      </form>
+    </div>
+  </section>
+
+  <section>
+    <h3>归属复核案卷</h3>
+    <div id="reviews"></div>
+  </section>
+
+  <section>
+    <h3>官方版本（受保护快照）</h3>
+    <form id="edition-picker" data-pick="edition">
+      <label>版本<select name="edition" id="edition-select"></select></label>
+      <button type="submit">查看该版本</button>
+    </form>
+    <div id="edition-detail"></div>
+    <div id="editions-list"></div>
+  </section>
+
+  <section>
+    <h3>操作流水（全程留痕）</h3>
+    <div id="chronology"></div>
+  </section>
+</main>
+</body>
+</html>

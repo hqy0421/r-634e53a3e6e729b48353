@@ -12,10 +12,15 @@ import { operationAvailable, serveOperation } from "./operations.ts";
 import { evaluateScenarios } from "../review/scenarios.ts";
 import { label } from "../evidence/timing.ts";
 import { previewTimingSheet } from "../evidence/timing-sheet.ts";
+import { RelayJournal } from "../relay/store.ts";
+import { relaySample } from "../relay/sample.ts";
+import { relayRouteAvailable, serveRelay } from "../relay/http.ts";
 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/relay", ["relay.html", "text/html; charset=utf-8"]],
+  ["/relay.js", ["relay.js", "text/javascript; charset=utf-8"]],
   ["/reports", ["reports.html", "text/html; charset=utf-8"]],
   ["/reports.js", ["reports.js", "text/javascript; charset=utf-8"]],
   ["/report-view.js", ["report-view.js", "text/javascript; charset=utf-8"]],
@@ -53,14 +58,24 @@ function sendJSON(res: ServerResponse, status: number, value: unknown) {
   res.end(JSON.stringify(value));
 }
 
-export function createApp(journal = new Journal(sample())) {
+export function createApp(journal = new Journal(sample()), relay = new RelayJournal(relaySample())) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       if (req.method === "GET" && assets.has(url.pathname)) {
         const [file, type] = assets.get(url.pathname)!;
+        let body: Buffer;
+        try {
+          body = readFileSync(new URL(`../web/${file}`, import.meta.url));
+        } catch {
+          throw new RuleError("Asset not found", 404);
+        }
         res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" });
-        res.end(readFileSync(new URL(`../web/${file}`, import.meta.url)));
+        res.end(body);
+        return;
+      }
+      if (req.method === "GET" && relayRouteAvailable(url.pathname)) {
+        sendJSON(res, 200, serveRelay(relay.read(), url));
         return;
       }
       if (req.method === "GET" && operationAvailable(url.pathname)) {
@@ -105,6 +120,11 @@ export function createApp(journal = new Journal(sample())) {
         sendJSON(res, 200, journal.submit(input));
         return;
       }
+      if (req.method === "POST" && url.pathname === "/api/relay/commands") {
+        const input = await objectBody(req);
+        sendJSON(res, 200, relay.submit(input));
+        return;
+      }
       throw new RuleError("Not found", 404);
     } catch (error) {
       if (error instanceof RuleError) sendJSON(res, error.status, { error: error.message });
@@ -117,7 +137,9 @@ export function createApp(journal = new Journal(sample())) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const app = createApp(new Journal(sample(), process.env.SCOREAPPEAL_DB || "var/meet.json"));
+  const carDb = process.env.SCOREAPPEAL_DB || "var/meet.json";
+  const relayDb = process.env.SCOREAPPEAL_RELAY_DB || "var/relay.json";
+  const app = createApp(new Journal(sample(), carDb), new RelayJournal(relaySample(), relayDb));
   app.listen(Number(process.env.PORT || "4100"), "127.0.0.1", () => {
     const address = app.address();
     if (address && typeof address === "object") console.log(`ScoreAppeal listening on http://127.0.0.1:${address.port}`);
